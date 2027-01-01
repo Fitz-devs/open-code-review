@@ -28,6 +28,9 @@ func parseReviewFlags(args []string) (reviewOptions, error) {
 	registerReviewFlags(cmd, &opts)
 	cmd.SetArgs(args)
 	err := cmd.Execute()
+	if err == nil && (opts.agentPreset != "" || opts.agentCommand != "") && !cmd.Flags().Changed("concurrency") {
+		opts.concurrency = 1
+	}
 	return opts, err
 }
 

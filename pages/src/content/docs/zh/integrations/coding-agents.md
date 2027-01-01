@@ -23,7 +23,21 @@ Open Code Review（OCR）支持通过平台插件和通用 Agent Skills 实现�
 ## 选择审查模式 {#choose-a-review-mode}
 
 - **由 OCR 审查。** OCR 使用[已配置的 LLM](../../configuration/)完成审查。
+- **ACP Agent 后端。** `ocr review --agent grok` 或 `ocr review --agent antigravity` 仍由 OCR 负责选文件、分组和输出，再把每个审查组交给官方 Agent。这条路径使用 Agent 自己的登录和订阅，不需要 OCR 的 API key。
 - **委托审查。** 宿主 Agent 使用自己的模型完成审查。OCR 筛选文件并提供审查规则。参见[委托模式](../delegate/)。
+
+```bash
+# 需已安装并登录 Grok Build
+ocr review --agent grok
+
+# 需已安装并登录 Antigravity CLI
+ocr review --agent antigravity
+
+# 其他 ACP v1 stdio Agent
+ocr review --agent custom --agent-command my-agent --agent-arg acp
+```
+
+`--agent` 不能与 `--analysis`、`--provider` 或 `--model` 同时使用。Agent 后端会跳过 OCR 的 LLM 评论过滤。订阅条款仍然适用；部分厂商限制把官方 Agent 包进自动化流程。
 
 QCA Forward 使用委托模式。表中的其他集成均支持两种模式。
 

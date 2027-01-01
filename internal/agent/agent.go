@@ -83,6 +83,10 @@ type Args struct {
 	// LLM client for model inference.
 	LLMClient llm.LLMClient
 
+	// AgentBackend, when set, reviews each file group through an external ACP
+	// agent instead of OCR's own LLM tool loop.
+	AgentBackend GroupBackend
+
 	// RetryCollector is the collector the LLMClient reports attempts to. The
 	// agent holds it only to freeze the report at the run boundary. Nil means
 	// this run persists none.
@@ -179,6 +183,11 @@ type RuntimeConfig struct {
 	EndpointHost string        // endpoint host[:port] only, credential- and path-free
 	Language     string        // configured review output language
 	Timeout      time.Duration // per-request timeout (0 means client default)
+}
+
+// GroupBackend reviews one OCR file group through an external agent process.
+type GroupBackend interface {
+	ReviewGroup(ctx context.Context, repoDir, background, rule, diffs string, files []model.Diff) ([]model.LlmComment, error)
 }
 
 // Agent coordinates diff-based review groups and delegates tool use to llmloop.Runner.
@@ -1539,6 +1548,9 @@ func diffsChurn(diffs []model.Diff) (total, maxFile int64) {
 // for a non-error early exit (token budget, main-loop stop) carrying the manifest
 // class recorded at its trigger point. A completed review returns (true, nil, nil).
 func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *subtaskStop, error) {
+	if a.args.AgentBackend != nil {
+		return a.executeGroupAgentBackend(ctx, g)
+	}
 	groupKey := fileGroupKey(g.Diffs)
 	ctx = reviewtask.WithReviewTargets(ctx, g.Diffs)
 	ctx, span := telemetry.StartSpan(ctx, "subtask.execute.group."+groupKey)
@@ -1724,6 +1736,36 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		return false, lastStop, nil
 	}
 	return completed, nil, nil
+}
+
+func (a *Agent) executeGroupAgentBackend(ctx context.Context, g FileGroup) (bool, *subtaskStop, error) {
+	groupKey := fileGroupKey(g.Diffs)
+	ctx, span := telemetry.StartSpan(ctx, "subtask.execute.group."+groupKey)
+	defer span.End()
+	telemetry.SetAttr(span, "group.label", groupKey)
+	telemetry.SetAttr(span, "group.file_count", len(g.Diffs))
+	telemetry.SetAttr(span, "backend", "acp")
+
+	if ctx.Err() != nil {
+		return false, nil, ctx.Err()
+	}
+
+	fmt.Fprintf(stdout.Writer(), "[ocr] Reviewing group %q with ACP agent backend\n", groupKey)
+	comments, err := a.args.AgentBackend.ReviewGroup(
+		ctx,
+		a.args.RepoDir,
+		a.args.Background,
+		a.resolveGroupSystemRule(g.Diffs),
+		buildConcatenatedDiffs(g.Diffs),
+		g.Diffs,
+	)
+	if err != nil {
+		return false, nil, err
+	}
+	for _, cm := range comments {
+		a.args.CommentCollector.Add(cm)
+	}
+	return true, nil, nil
 }
 
 // filterTools defines the two mutually exclusive tools for the review filter.
@@ -1948,7 +1990,7 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 		return
 	}
 
-	if a.args.SkipFilter {
+	if a.args.SkipFilter || a.args.LLMClient == nil {
 		telemetry.SetAttr(span, "skipped", true)
 		fmt.Fprintf(stdout.Writer(), "[ocr] Review filter skipped for group %q (--no-filter)\n", groupKey)
 		return

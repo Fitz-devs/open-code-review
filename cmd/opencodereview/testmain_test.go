@@ -7,12 +7,14 @@ import (
 	"os"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/acpclient"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
 const testHomeIsolatedEnv = "OCR_TEST_HOME_ISOLATED"
 
 func TestMain(m *testing.M) {
+	acpclient.MaybeServeFake()
 	gitcmd.UnsetViewEnv()
 
 	// Helper subprocesses re-exec this binary and must keep the isolated home

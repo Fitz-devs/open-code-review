@@ -180,6 +180,25 @@ func validateReviewOptions(opts *reviewOptions) error {
 			return fmt.Errorf("--effort: %w", err)
 		}
 	}
+	if err := validateAgentBackendOptions(*opts); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateAgentBackendOptions(opts reviewOptions) error {
+	if opts.agentPreset == "" && opts.agentCommand == "" && len(opts.agentArgs) == 0 {
+		return nil
+	}
+	if opts.analysis {
+		return fmt.Errorf("--agent cannot be combined with --analysis")
+	}
+	if opts.provider != "" || opts.model != "" {
+		return fmt.Errorf("--agent cannot be combined with --provider or --model")
+	}
+	if opts.agentPreset == "" && opts.agentCommand == "" {
+		return fmt.Errorf("--agent-arg requires --agent or --agent-command")
+	}
 	return nil
 }
 
@@ -246,6 +265,9 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without LLM post-filtering")
 	cmd.Flags().IntVar(&opts.analysisMaxTokensBudget, "analysis-max-tokens-budget", 0, "cap total input and output tokens for Analysis only (0 = unlimited)")
 	cmd.Flags().BoolVar(&opts.analysis, "analysis", false, "include Behavior, Impact, and maintainer decisions (workspace snapshot, commit, or range; text/json); incomplete Analysis warns without changing the Review exit status")
+	cmd.Flags().StringVar(&opts.agentPreset, "agent", "", "review with an external ACP agent backend: grok | antigravity | custom")
+	cmd.Flags().StringVar(&opts.agentCommand, "agent-command", "", "ACP agent executable; required for --agent custom, optional override for presets")
+	cmd.Flags().StringSliceVar(&opts.agentArgs, "agent-arg", nil, "argument passed to the ACP agent command; repeat for multiple args")
 	addPreviewFlag(cmd, &opts.preview)
 }
 

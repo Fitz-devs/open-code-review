@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/agentbackend"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
@@ -58,6 +59,9 @@ type reviewOptions struct {
 	preview                 bool
 	analysis                bool
 	analysisMaxTokensBudget int
+	agentPreset             string
+	agentCommand            string
+	agentArgs               []string
 }
 
 var reviewOpts reviewOptions
@@ -112,6 +116,11 @@ var reviewCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := validateReviewOptions(&reviewOpts); err != nil {
 			return err
+		}
+		if reviewOpts.agentPreset != "" || reviewOpts.agentCommand != "" {
+			if !cmd.Flags().Changed("concurrency") {
+				reviewOpts.concurrency = 1
+			}
 		}
 		// First signal cancels the context so the defer chain shuts down
 		// gracefully; a second signal force-exits instead of being dropped
@@ -191,13 +200,30 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			return fmt.Errorf("PLAN_TASK.tool_references: %w", err)
 		}
 	}
-	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
-		Provider: opts.provider,
-		Model:    opts.model,
-		Context:  ctx,
-	})
-	if err != nil {
-		return err
+	useAgentBackend := opts.agentPreset != "" || opts.agentCommand != ""
+	var agentBackend agent.GroupBackend
+	var rt *llmRuntime
+	if useAgentBackend {
+		spec, specErr := agentbackend.Resolve(opts.agentPreset, opts.agentCommand, opts.agentArgs)
+		if specErr != nil {
+			return specErr
+		}
+		rt, err = loadAgentRuntime(cc.Template, spec.Label(), spec.Command)
+		if err != nil {
+			return err
+		}
+		agentBackend = acpGroupBackend{backend: &agentbackend.Backend{Spec: spec, Version: Version}}
+		opts.noFilter = true
+		fmt.Fprintf(os.Stderr, "[ocr] Using ACP agent backend %s (%s)\n", spec.Label(), spec.Command)
+	} else {
+		rt, err = loadLLMRuntime(cc.Template, llm.ResolveOptions{
+			Provider: opts.provider,
+			Model:    opts.model,
+			Context:  ctx,
+		})
+		if err != nil {
+			return err
+		}
 	}
 	maxTokens, err := resolveMaxTokens(cc.Template.MaxTokens, rt.AppCfg, opts.maxTokens)
 	if err != nil {
@@ -242,7 +268,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	tools := buildToolRegistryWithCodeAccess(rt.Collector, codeTools.reader, codeTools.access)
 
 	var mcpClients []*mcp.Client
-	if snapshot == nil {
+	if useAgentBackend {
+		// The external agent owns tool use; OCR MCP servers are not attached.
+	} else if snapshot == nil {
 		mcpClients = initMCPClients(ctx, rt.AppCfg, tools, cc.RepoDir, Version)
 	} else if rt.AppCfg != nil && len(rt.AppCfg.MCPServers) != 0 {
 		fmt.Fprintln(os.Stderr, "[ocr] MCP tools are unavailable for workspace snapshots: their reads cannot be pinned to the captured revision.")
@@ -264,6 +292,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		SystemRule:            cc.Resolver,
 		FileFilter:            cc.FileFilter,
 		LLMClient:             rt.Client,
+		AgentBackend:          agentBackend,
 		RetryCollector:        rt.RetryCollector,
 		Tools:                 tools,
 		PlanToolDefs:          planToolDefs,
@@ -281,7 +310,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		SealedInput:           codeTools.resolution,
 		WorkspaceSnapshot:     snapshot,
 		MaxTokensBudget:       int64(opts.maxTokensBudget),
-		SkipFilter:            opts.noFilter,
+		SkipFilter:            opts.noFilter || useAgentBackend,
 		RuntimeConfig:         rt.RuntimeConfig,
 	})
 
@@ -741,6 +770,20 @@ var closeReviewMCPClients = func(clients []*mcp.Client) {
 
 func buildToolRegistry(collector *tool.CommentCollector, fr *tool.FileReader) *tool.Registry {
 	return buildToolRegistryWithCodeAccess(collector, fr, nil)
+}
+
+type acpGroupBackend struct {
+	backend *agentbackend.Backend
+}
+
+func (b acpGroupBackend) ReviewGroup(ctx context.Context, repoDir, background, rule, diffs string, files []model.Diff) ([]model.LlmComment, error) {
+	return b.backend.ReviewGroup(ctx, agentbackend.Request{
+		RepoDir:    repoDir,
+		Background: background,
+		Rule:       rule,
+		Diffs:      diffs,
+		Files:      files,
+	})
 }
 
 func buildToolRegistryWithCodeAccess(collector *tool.CommentCollector, fr *tool.FileReader, access *tool.CodeAccess) *tool.Registry {

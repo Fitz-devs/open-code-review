@@ -359,6 +359,31 @@ func loadLLMRuntime(tpl *template.Template, resolveOpts llm.ResolveOptions) (*ll
 	}, nil
 }
 
+func loadAgentRuntime(tpl *template.Template, specProvider, specModel string) (*llmRuntime, error) {
+	cfgPath, err := defaultConfigPath()
+	if err != nil {
+		return nil, err
+	}
+	appCfg, err := LoadAppConfig(cfgPath)
+	if err != nil {
+		return nil, fmt.Errorf("load app config: %w", err)
+	}
+	lang := configuredLanguage(appCfg)
+	tpl.ApplyLanguage(lang)
+	return &llmRuntime{
+		Model:          specModel,
+		Provider:       specProvider,
+		Source:         "acp-agent",
+		Collector:      tool.NewCommentCollector(),
+		RetryCollector: newRetryCollector(),
+		AppCfg:         appCfg,
+		RuntimeConfig: agent.RuntimeConfig{
+			Protocol: "acp",
+			Language: lang,
+		},
+	}, nil
+}
+
 // bindRawWriter opens the session's raw capture file and attaches it to the
 // run's raw holder; defer the returned closer. A nil holder (capture off)
 // or an open failure returns a no-op closer: raw capture must never fail a
