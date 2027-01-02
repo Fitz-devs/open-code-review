@@ -23,7 +23,21 @@ Choose your platform, then decide which model will review the code. Both modes u
 ## Choose a review mode
 
 - **OCR-managed review.** OCR performs the review using its [configured LLM](../../configuration/).
+- **ACP agent as LLM.** `ocr review --agent grok` or `ocr review --agent antigravity` keeps the original OCR review loop. OCR still selects files, groups diffs, injects rules, executes `file_read` / `code_search`, and filters comments. The agent only returns the next model turn. This uses the agent's own login and subscription. It does not need an OCR API key.
 - **Delegated review.** The host agent reviews with its own model. OCR selects files and supplies review rules. See [Delegation Mode](../delegate/).
+
+```bash
+# Grok Build must already be installed and signed in
+ocr review --agent grok
+
+# Antigravity CLI must already be installed and signed in
+ocr review --agent antigravity
+
+# Any other ACP v1 stdio agent
+ocr review --agent custom --agent-command my-agent --agent-arg acp
+```
+
+Without `--agent`, `ocr review` is unchanged. `--agent` cannot be combined with `--provider` or `--model`. The agent is instructed not to read files itself; OCR tools still fetch context. Subscription terms still apply.
 
 QCA Forward uses delegated review. Every other integration in the table supports both modes.
 

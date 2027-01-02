@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/agentbackend"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
@@ -58,6 +59,9 @@ type reviewOptions struct {
 	preview                 bool
 	analysis                bool
 	analysisMaxTokensBudget int
+	agentPreset             string
+	agentCommand            string
+	agentArgs               []string
 }
 
 var reviewOpts reviewOptions
@@ -191,13 +195,27 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			return fmt.Errorf("PLAN_TASK.tool_references: %w", err)
 		}
 	}
-	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
-		Provider: opts.provider,
-		Model:    opts.model,
-		Context:  ctx,
-	})
-	if err != nil {
-		return err
+	useAgentLLM := opts.agentPreset != "" || opts.agentCommand != ""
+	var rt *llmRuntime
+	if useAgentLLM {
+		spec, specErr := agentbackend.Resolve(opts.agentPreset, opts.agentCommand, opts.agentArgs)
+		if specErr != nil {
+			return specErr
+		}
+		rt, err = loadAgentRuntime(cc.Template, spec, cc.RepoDir)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "[ocr] Using ACP agent as LLM %s (%s)\n", spec.Label(), spec.Command)
+	} else {
+		rt, err = loadLLMRuntime(cc.Template, llm.ResolveOptions{
+			Provider: opts.provider,
+			Model:    opts.model,
+			Context:  ctx,
+		})
+		if err != nil {
+			return err
+		}
 	}
 	maxTokens, err := resolveMaxTokens(cc.Template.MaxTokens, rt.AppCfg, opts.maxTokens)
 	if err != nil {

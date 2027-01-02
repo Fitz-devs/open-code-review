@@ -41,6 +41,9 @@ title: CLI 参考
 | `--no-filter` | `false` | 跳过每个子任务的评论过滤，保留全部意见。 |
 | `--analysis` | 关闭 | [行为变化与影响报告](../review/#analysis) (`text`, `json`) |
 | `--analysis-max-tokens-budget <n>` | `0`（无限制） | 单独限制分析的 Token 总用量，实际用量可能略高。 |
+| `--agent <preset>` | — | 把外部 ACP Agent 当作 LLM 使用：`grok`、`antigravity` 或 `custom`。OCR 仍走原来的审查循环，只向 Agent 要下一轮模型输出。 |
+| `--agent-command <path>` | 预置默认值 | ACP Agent 可执行文件。`--agent custom` 时必填。 |
+| `--agent-arg <arg>` | 预置默认值 | 传给 ACP Agent 的参数，可重复指定。 |
 
 `--analysis` 不能与 `--preview`、`--resume` 或 `--format sarif` 同用。
 

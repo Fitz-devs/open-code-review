@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/agentbackend"
+	"github.com/alibaba/open-code-review/internal/agentllm"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
@@ -355,6 +357,36 @@ func loadLLMRuntime(tpl *template.Template, resolveOpts llm.ResolveOptions) (*ll
 			EndpointHost: sanitizeEndpointHost(ep.URL),
 			Language:     lang,
 			Timeout:      ep.Timeout,
+		},
+	}, nil
+}
+
+func loadAgentRuntime(tpl *template.Template, spec agentbackend.Spec, repoDir string) (*llmRuntime, error) {
+	cfgPath, err := defaultConfigPath()
+	if err != nil {
+		return nil, err
+	}
+	appCfg, err := LoadAppConfig(cfgPath)
+	if err != nil {
+		return nil, fmt.Errorf("load app config: %w", err)
+	}
+	lang := configuredLanguage(appCfg)
+	tpl.ApplyLanguage(lang)
+	return &llmRuntime{
+		Client: &agentllm.Client{
+			Spec:    spec,
+			RepoDir: repoDir,
+			Version: Version,
+		},
+		Model:          spec.Command,
+		Provider:       spec.Label(),
+		Source:         "acp-agent-llm",
+		Collector:      tool.NewCommentCollector(),
+		RetryCollector: newRetryCollector(),
+		AppCfg:         appCfg,
+		RuntimeConfig: agent.RuntimeConfig{
+			Protocol: "acp",
+			Language: lang,
 		},
 	}, nil
 }
