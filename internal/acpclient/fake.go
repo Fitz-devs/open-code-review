@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"strings"
 )
 
 const FakeAgentEnv = "OCR_ACP_FAKE_AGENT"
@@ -40,7 +41,7 @@ func ServeFake(r io.Reader, w io.Writer) error {
 		case "session/prompt":
 			finding := os.Getenv("OCR_ACP_FAKE_FINDING")
 			if finding == "" {
-				finding = `{"comments":[{"path":"hello.go","content":"fake agent finding","start_line":1,"end_line":1,"severity":"high","category":"bug"}]}`
+				finding = fakeModelTurn(msg.Params)
 			}
 			if err := writeRPC(w, rpcMessage{
 				Method: "session/update",
@@ -79,6 +80,32 @@ func MaybeServeFake() {
 	}
 	_ = ServeFake(os.Stdin, os.Stdout)
 	os.Exit(0)
+}
+
+func fakeModelTurn(params json.RawMessage) string {
+	text := string(params)
+	switch {
+	case strings.Contains(text, "approve_all_comments"):
+		return `{"content":"","tool_calls":[{"id":"filter_1","name":"approve_all_comments","arguments":{}}]}`
+	case strings.Contains(text, "submit_review_groups"):
+		return `{"content":"","tool_calls":[{"id":"group_1","name":"submit_review_groups","arguments":{"groups":[]}}]}`
+	case strings.Contains(text, `"role":"tool"`) || strings.Contains(text, "tool_call_id="):
+		return `{"content":"","tool_calls":[{"id":"done_1","name":"task_done","arguments":{}}]}`
+	default:
+		path := "hello.go"
+		if i := strings.Index(text, `<file path=\"`); i >= 0 {
+			rest := text[i+len(`<file path=\"`):]
+			if j := strings.Index(rest, `\"`); j > 0 {
+				path = rest[:j]
+			}
+		} else if i := strings.Index(text, `<file path="`); i >= 0 {
+			rest := text[i+len(`<file path="`):]
+			if j := strings.Index(rest, `"`); j > 0 {
+				path = rest[:j]
+			}
+		}
+		return `{"content":"","tool_calls":[{"id":"comment_1","name":"code_comment","arguments":{"comments":[{"path":"` + path + `","content":"agent llm finding","existing_code":"func Hello() {}","start_line":2,"end_line":2,"severity":"medium","category":"bug"}]}},{"id":"done_1","name":"task_done","arguments":{}}]}`
+	}
 }
 
 func writeRPC(w io.Writer, msg rpcMessage) error {

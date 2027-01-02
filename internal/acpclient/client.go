@@ -27,6 +27,9 @@ type Options struct {
 	Stderr  io.Writer
 	Name    string
 	Version string
+	// DenyPermissions rejects agent tool permission requests. Agent-as-LLM
+	// mode uses this so the external agent cannot read the repository itself.
+	DenyPermissions bool
 }
 
 // Client is a single ACP session against one agent process.
@@ -314,6 +317,10 @@ func (c *Client) handleUpdate(params json.RawMessage) {
 func (c *Client) handleRequest(msg rpcMessage) {
 	switch msg.Method {
 	case "session/request_permission":
+		if c.opts.DenyPermissions {
+			_ = c.rpc.write(rpcMessage{ID: msg.ID, Result: mustJSON(permissionDeny(msg.Params))})
+			return
+		}
 		_ = c.rpc.write(rpcMessage{ID: msg.ID, Result: mustJSON(permissionAllow(msg.Params))})
 	default:
 		_ = c.rpc.write(rpcMessage{
@@ -323,6 +330,32 @@ func (c *Client) handleRequest(msg rpcMessage) {
 				Message: "OCR ACP client does not implement " + msg.Method,
 			},
 		})
+	}
+}
+
+func permissionDeny(params json.RawMessage) map[string]any {
+	var req struct {
+		Options []struct {
+			OptionID string `json:"optionId"`
+			Kind     string `json:"kind"`
+		} `json:"options"`
+	}
+	_ = json.Unmarshal(params, &req)
+	chosen := ""
+	for _, opt := range req.Options {
+		if strings.HasPrefix(opt.Kind, "reject") {
+			chosen = opt.OptionID
+			break
+		}
+	}
+	if chosen == "" {
+		chosen = "reject"
+	}
+	return map[string]any{
+		"outcome": map[string]string{
+			"outcome":  "selected",
+			"optionId": chosen,
+		},
 	}
 }
 

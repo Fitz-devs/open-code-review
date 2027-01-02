@@ -117,11 +117,6 @@ var reviewCmd = &cobra.Command{
 		if err := validateReviewOptions(&reviewOpts); err != nil {
 			return err
 		}
-		if reviewOpts.agentPreset != "" || reviewOpts.agentCommand != "" {
-			if !cmd.Flags().Changed("concurrency") {
-				reviewOpts.concurrency = 1
-			}
-		}
 		// First signal cancels the context so the defer chain shuts down
 		// gracefully; a second signal force-exits instead of being dropped
 		// for the whole shutdown window (see interrupt.go).
@@ -200,21 +195,18 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			return fmt.Errorf("PLAN_TASK.tool_references: %w", err)
 		}
 	}
-	useAgentBackend := opts.agentPreset != "" || opts.agentCommand != ""
-	var agentBackend agent.GroupBackend
+	useAgentLLM := opts.agentPreset != "" || opts.agentCommand != ""
 	var rt *llmRuntime
-	if useAgentBackend {
+	if useAgentLLM {
 		spec, specErr := agentbackend.Resolve(opts.agentPreset, opts.agentCommand, opts.agentArgs)
 		if specErr != nil {
 			return specErr
 		}
-		rt, err = loadAgentRuntime(cc.Template, spec.Label(), spec.Command)
+		rt, err = loadAgentRuntime(cc.Template, spec, cc.RepoDir)
 		if err != nil {
 			return err
 		}
-		agentBackend = acpGroupBackend{backend: &agentbackend.Backend{Spec: spec, Version: Version}}
-		opts.noFilter = true
-		fmt.Fprintf(os.Stderr, "[ocr] Using ACP agent backend %s (%s)\n", spec.Label(), spec.Command)
+		fmt.Fprintf(os.Stderr, "[ocr] Using ACP agent as LLM %s (%s)\n", spec.Label(), spec.Command)
 	} else {
 		rt, err = loadLLMRuntime(cc.Template, llm.ResolveOptions{
 			Provider: opts.provider,
@@ -268,9 +260,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	tools := buildToolRegistryWithCodeAccess(rt.Collector, codeTools.reader, codeTools.access)
 
 	var mcpClients []*mcp.Client
-	if useAgentBackend {
-		// The external agent owns tool use; OCR MCP servers are not attached.
-	} else if snapshot == nil {
+	if snapshot == nil {
 		mcpClients = initMCPClients(ctx, rt.AppCfg, tools, cc.RepoDir, Version)
 	} else if rt.AppCfg != nil && len(rt.AppCfg.MCPServers) != 0 {
 		fmt.Fprintln(os.Stderr, "[ocr] MCP tools are unavailable for workspace snapshots: their reads cannot be pinned to the captured revision.")
@@ -292,7 +282,6 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		SystemRule:            cc.Resolver,
 		FileFilter:            cc.FileFilter,
 		LLMClient:             rt.Client,
-		AgentBackend:          agentBackend,
 		RetryCollector:        rt.RetryCollector,
 		Tools:                 tools,
 		PlanToolDefs:          planToolDefs,
@@ -310,7 +299,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		SealedInput:           codeTools.resolution,
 		WorkspaceSnapshot:     snapshot,
 		MaxTokensBudget:       int64(opts.maxTokensBudget),
-		SkipFilter:            opts.noFilter || useAgentBackend,
+		SkipFilter:            opts.noFilter,
 		RuntimeConfig:         rt.RuntimeConfig,
 	})
 
@@ -770,20 +759,6 @@ var closeReviewMCPClients = func(clients []*mcp.Client) {
 
 func buildToolRegistry(collector *tool.CommentCollector, fr *tool.FileReader) *tool.Registry {
 	return buildToolRegistryWithCodeAccess(collector, fr, nil)
-}
-
-type acpGroupBackend struct {
-	backend *agentbackend.Backend
-}
-
-func (b acpGroupBackend) ReviewGroup(ctx context.Context, repoDir, background, rule, diffs string, files []model.Diff) ([]model.LlmComment, error) {
-	return b.backend.ReviewGroup(ctx, agentbackend.Request{
-		RepoDir:    repoDir,
-		Background: background,
-		Rule:       rule,
-		Diffs:      diffs,
-		Files:      files,
-	})
 }
 
 func buildToolRegistryWithCodeAccess(collector *tool.CommentCollector, fr *tool.FileReader, access *tool.CodeAccess) *tool.Registry {

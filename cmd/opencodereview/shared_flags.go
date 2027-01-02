@@ -190,9 +190,6 @@ func validateAgentBackendOptions(opts reviewOptions) error {
 	if opts.agentPreset == "" && opts.agentCommand == "" && len(opts.agentArgs) == 0 {
 		return nil
 	}
-	if opts.analysis {
-		return fmt.Errorf("--agent cannot be combined with --analysis")
-	}
 	if opts.provider != "" || opts.model != "" {
 		return fmt.Errorf("--agent cannot be combined with --provider or --model")
 	}

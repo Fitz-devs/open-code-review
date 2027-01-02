@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-// Package agentbackend lets ocr review drive an external ACP coding agent.
+// Package agentbackend resolves ACP agent launch commands used as OCR LLM backends.
 package agentbackend
 
 import (

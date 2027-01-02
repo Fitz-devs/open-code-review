@@ -41,7 +41,7 @@ Without a revision, OCR reviews a snapshot of staged, unstaged and non-ignored u
 | `--no-filter` | `false` | Skip comment filtering for each subtask. |
 | `--analysis` | off | [Behavior and impact report](../review/#analysis) (`text`, `json`) |
 | `--analysis-max-tokens-budget <n>` | `0` (unlimited) | Separate soft token limit for Analysis. |
-| `--agent <preset>` | — | Review with an external ACP agent backend: `grok`, `antigravity`, or `custom`. OCR still selects files and groups the diff. |
+| `--agent <preset>` | — | Use an external ACP agent as the LLM: `grok`, `antigravity`, or `custom`. OCR keeps its original review loop and asks the agent only for the next model turn. |
 | `--agent-command <path>` | preset default | ACP agent executable. Required for `--agent custom`. |
 | `--agent-arg <arg>` | preset default | Argument passed to the ACP agent. Repeat for multiple args. |
 

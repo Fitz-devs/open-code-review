@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/agentbackend"
+	"github.com/alibaba/open-code-review/internal/agentllm"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
@@ -359,7 +361,7 @@ func loadLLMRuntime(tpl *template.Template, resolveOpts llm.ResolveOptions) (*ll
 	}, nil
 }
 
-func loadAgentRuntime(tpl *template.Template, specProvider, specModel string) (*llmRuntime, error) {
+func loadAgentRuntime(tpl *template.Template, spec agentbackend.Spec, repoDir string) (*llmRuntime, error) {
 	cfgPath, err := defaultConfigPath()
 	if err != nil {
 		return nil, err
@@ -371,9 +373,14 @@ func loadAgentRuntime(tpl *template.Template, specProvider, specModel string) (*
 	lang := configuredLanguage(appCfg)
 	tpl.ApplyLanguage(lang)
 	return &llmRuntime{
-		Model:          specModel,
-		Provider:       specProvider,
-		Source:         "acp-agent",
+		Client: &agentllm.Client{
+			Spec:    spec,
+			RepoDir: repoDir,
+			Version: Version,
+		},
+		Model:          spec.Command,
+		Provider:       spec.Label(),
+		Source:         "acp-agent-llm",
 		Collector:      tool.NewCommentCollector(),
 		RetryCollector: newRetryCollector(),
 		AppCfg:         appCfg,
